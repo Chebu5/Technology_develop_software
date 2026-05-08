@@ -148,4 +148,56 @@ class PostgresClient {
             }
         }
     }
+    // PostgresClient.kt - добавляем методы
+    suspend fun updateProductLocation(productId: Int, locationId: Int?, floorSector: String?): Boolean {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement("""
+                UPDATE product 
+                SET location_id = ?, floor_sector = ?
+                WHERE product_id = ?
+            """)
+                statement.setObject(1, locationId)
+                statement.setString(2, floorSector)
+                statement.setInt(3, productId)
+
+                val rowsUpdated = statement.executeUpdate()
+                rowsUpdated > 0
+            } catch (e: Exception) {
+                e.printStackTrace()
+                false
+            } finally {
+                connection.close()
+            }
+        }
+    }
+
+    // Получить все доступные локации для перемещения
+    suspend fun getAllStorageLocationsSimple(): List<Pair<Int, String>> {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement("""
+                SELECT location_id, row, floor, cell, sector 
+                FROM storage_location 
+                ORDER BY row, floor::int, cell::int, sector::int
+            """)
+                val resultSet = statement.executeQuery()
+
+                val locations = mutableListOf<Pair<Int, String>>()
+                while (resultSet.next()) {
+                    val id = resultSet.getInt("location_id")
+                    val name = "Ряд: ${resultSet.getString("row")} | " +
+                            "Этаж: ${resultSet.getString("floor")} | " +
+                            "Стеллаж: ${resultSet.getString("cell")} | " +
+                            "Сектор: ${resultSet.getString("sector")}"
+                    locations.add(Pair(id, name))
+                }
+                locations
+            } finally {
+                connection.close()
+            }
+        }
+    }
 }

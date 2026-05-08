@@ -115,7 +115,11 @@ class CellContentFragment : Fragment() {
 
         return scrollView
     }
-
+    fun refreshData() {
+        scope.launch {
+            loadCells()
+        }
+    }
     private fun createLegendItem(color: String, label: String): LinearLayout {
         return LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL

@@ -6,14 +6,21 @@
     android:padding="16dp">
 
     <Button
-        android:id="@+id/btn_reception"
+    android:id="@+id/btn_reception"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="Приёмка" />
+
+    <Button
+        android:id="@+id/btn_cell_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Перейти к приемке" />
+        android:text="Содержимое ячеек" />
 
     <FrameLayout
         android:id="@+id/fragment_container"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="0dp"
+        android:layout_weight="1" />
 
 </LinearLayout>

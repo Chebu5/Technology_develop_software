@@ -300,12 +300,14 @@ class PostgresClient {
         return withContext(Dispatchers.IO) {
             val connection = getConnection()
             try {
+                // Исправлено: добавляем sector в условие поиска
                 val checkStmt = connection.prepareStatement(
-                    "SELECT location_id FROM storage_location WHERE row = ? AND floor = ? AND cell = ?"
+                    "SELECT location_id FROM storage_location WHERE row = ? AND floor = ? AND cell = ? AND sector = ?"
                 )
                 checkStmt.setString(1, location.row)
                 checkStmt.setString(2, location.floor)
                 checkStmt.setString(3, location.cell)
+                checkStmt.setString(4, location.sector)
                 val rs = checkStmt.executeQuery()
 
                 if (rs.next()) {

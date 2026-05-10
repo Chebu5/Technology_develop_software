@@ -18,7 +18,7 @@
         android:id="@+id/btnScanBarcode"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="📷 Сканировать штрихкод для добавления товара"
+        android:text="Сканировать штрихкод для добавления товара"
         android:layout_margin="16dp" />
 
     <androidx.camera.view.PreviewView
@@ -46,7 +46,7 @@
         android:id="@+id/btnSaveQuantities"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Сохранить количество"
+        android:text="Сформировать акт приёмки"
         android:layout_margin="16dp" />
 
 </LinearLayout>

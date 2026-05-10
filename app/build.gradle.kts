@@ -62,5 +62,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.3.0")
     implementation("androidx.camera:camera-view:1.3.0")
     implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.0")
+    implementation("org.apache.poi:poi-ooxml:5.2.3")
     implementation ("androidx.recyclerview:recyclerview:1.3.2")
 }

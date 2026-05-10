@@ -35,7 +35,6 @@ class WaybillAdapter(
         holder.supplierText.text = "Поставщик: ${w.supplierName}"
 
         holder.itemView.setOnClickListener {
-            // Убираем дефис из артикулов при передаче
             val itemsWithoutDash = w.items.map { item ->
                 item.copy(article = item.article.replace("-", ""))
             }

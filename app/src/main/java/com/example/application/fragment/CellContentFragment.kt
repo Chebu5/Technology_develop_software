@@ -52,7 +52,7 @@ class CellContentFragment : Fragment() {
 
         // Заголовок
         val titleText = TextView(requireContext()).apply {
-            text = "🗄️ Складские стеллажи"
+            text = "Складские стеллажи"
             textSize = 24f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor("#333333"))
@@ -170,12 +170,9 @@ class CellContentFragment : Fragment() {
         val groupedCells = cells.groupBy {
             Triple(it.row ?: "", it.floor ?: "", it.cell ?: "")
         }
-
-        // Сначала выводим все стеллажи
         for ((location, locationCells) in groupedCells) {
             val (row, floor, cell) = location
 
-            // Карточка стеллажа
             val cellCard = LinearLayout(requireContext()).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(24, 16, 24, 16)
@@ -188,9 +185,8 @@ class CellContentFragment : Fragment() {
                 setBackgroundColor(Color.WHITE)
             }
 
-            // Заголовок стеллажа (адрес)
             val titleText = TextView(requireContext()).apply {
-                text = "📍 Ряд: $row | Этаж: $floor | Стеллаж: $cell"
+                text = "Ряд: $row | Этаж: $cell | Стеллаж: $floor"
                 textSize = 16f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(0, 0, 0, 12)
@@ -198,7 +194,6 @@ class CellContentFragment : Fragment() {
             }
             cellCard.addView(titleText)
 
-            // Секции внутри стеллажа
             for (storageCell in locationCells) {
                 val statusColor = getStatusColor(storageCell.status)
                 val statusText = getStatusText(storageCell.status)
@@ -253,7 +248,7 @@ class CellContentFragment : Fragment() {
 
         // Заголовок для напольных секторов
         val floorSectorHeader = TextView(requireContext()).apply {
-            text = "🏭 Напольные сектора"
+            text = "Напольные сектора"
             textSize = 20f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor("#2196F3"))
@@ -294,7 +289,7 @@ class CellContentFragment : Fragment() {
             }
 
             val sectorText = TextView(requireContext()).apply {
-                text = "📦 Напольный сектор: $sector"
+                text = "Напольный сектор: $sector"
                 textSize = 16f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setTextColor(Color.parseColor("#1976D2"))

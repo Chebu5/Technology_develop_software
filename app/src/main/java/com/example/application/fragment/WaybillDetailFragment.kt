@@ -1,6 +1,11 @@
 package com.example.application.fragment
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
+import com.example.application.utils.WordGenerator
+import java.io.File
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
@@ -42,7 +47,7 @@ class WaybillDetailFragment : Fragment() {
     private val db = PostgresClient()
     private var isScanning = false
     private var previewView: PreviewView? = null
-
+    private var supplierCode: String? = null
     private var date: LocalDate? = null
     private var supplierName: String? = null
     private var supplierId: Int? = null
@@ -67,6 +72,7 @@ class WaybillDetailFragment : Fragment() {
         arguments?.let {
             date = (it.getSerializable("date") as? LocalDate) ?: LocalDate.now()
             supplierName = it.getString("supplier_name")
+            supplierCode = it.getString("supplier_code")  // Получаем код поставщика
             supplierId = it.getInt("supplier_id")
             @Suppress("UNCHECKED_CAST")
             items = (it.getSerializable("items") as? List<WaybillItem> ?: emptyList()).toMutableList()
@@ -74,8 +80,6 @@ class WaybillDetailFragment : Fragment() {
 
         initViews(view)
         setupRecyclerView()
-
-        // Загружаем сохраненное состояние из БД
         loadSavedState()
 
         scanBarcodeButton.setOnClickListener {
@@ -85,7 +89,7 @@ class WaybillDetailFragment : Fragment() {
         saveButton.setOnClickListener {
             saveQuantities()
         }
-    }// Добавьте в начало класса переменную
+    }
     private val TAG = "WaybillDetail"
 
     // В методе saveProcessingState:
@@ -417,19 +421,24 @@ class WaybillDetailFragment : Fragment() {
         }
 
         val rowInput = EditText(requireContext()).apply {
-            hint = "Номер стеллажа (ряд)"
+            hint = "Буква ряда (А, Б, В, Г, Д)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            filters = arrayOf(android.text.InputFilter.LengthFilter(1))
         }
 
         val floorInput = EditText(requireContext()).apply {
-            hint = "Номер полки"
+            hint = "Номер стеллажа (цифра)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
 
         val cellInput = EditText(requireContext()).apply {
-            hint = "Номер ячейки"
+            hint = "Номер этажа (цифра)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
 
         val sectorInput = EditText(requireContext()).apply {
-            hint = "Сектор стеллажа"
+            hint = "Номер сектора (цифра)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
         }
 
         cellLayout.addView(rowInput)
@@ -439,6 +448,8 @@ class WaybillDetailFragment : Fragment() {
 
         val floorSectorInput = EditText(requireContext()).apply {
             hint = "Напольный сектор (А, Б, В, Г, Д)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            filters = arrayOf(android.text.InputFilter.LengthFilter(1))
             visibility = View.GONE
         }
 
@@ -446,6 +457,7 @@ class WaybillDetailFragment : Fragment() {
             if (isChecked) {
                 cellLayout.visibility = View.VISIBLE
                 floorSectorInput.visibility = View.GONE
+                floorSectorInput.text.clear()
             }
         }
 
@@ -453,6 +465,10 @@ class WaybillDetailFragment : Fragment() {
             if (isChecked) {
                 cellLayout.visibility = View.GONE
                 floorSectorInput.visibility = View.VISIBLE
+                rowInput.text.clear()
+                floorInput.text.clear()
+                cellInput.text.clear()
+                sectorInput.text.clear()
             }
         }
 
@@ -472,97 +488,152 @@ class WaybillDetailFragment : Fragment() {
             .setPositiveButton("Добавить") { _, _ ->
                 val quantity = quantityInput.text.toString().toIntOrNull()
 
-                if (quantity != null && quantity > 0) {
-                    lifecycleScope.launch {
-                        try {
-                            val supplier = db.getSupplierByCode(supplierCode)
+                if (quantity == null || quantity <= 0) {
+                    Toast.makeText(requireContext(), "Введите корректное количество (больше 0)", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
 
-                            if (supplier != null) {
-                                var locationId: Int? = null
-                                var floorSector: String? = null
+                lifecycleScope.launch {
+                    try {
+                        val supplier = db.getSupplierByCode(supplierCode)
 
-                                if (radioCell.isChecked) {
-                                    val row = rowInput.text.toString()
-                                    val floor = floorInput.text.toString()
-                                    val cell = cellInput.text.toString()
-                                    val sector = sectorInput.text.toString()
-
-                                    if (row.isNotEmpty() && floor.isNotEmpty() && cell.isNotEmpty() && sector.isNotEmpty()) {
-                                        val storageLocation = StorageLocation(
-                                            row = row,
-                                            floor = floor,
-                                            cell = cell,
-                                            sector = sector,
-                                            status = "1"
-                                        )
-                                        locationId = db.createOrGetStorageLocation(storageLocation)
-                                    } else {
-                                        Toast.makeText(requireContext(), "Заполните все поля ячейки", Toast.LENGTH_SHORT).show()
-                                        isScanning = true
-                                        startCamera()
-                                        return@launch
-                                    }
-                                } else {
-                                    floorSector = floorSectorInput.text.toString().uppercase()
-                                    if (floorSector.length != 1 || floorSector !in "АБВГД") {
-                                        Toast.makeText(requireContext(), "Сектор должен быть А, Б, В, Г или Д", Toast.LENGTH_SHORT).show()
-                                        isScanning = true
-                                        startCamera()
-                                        return@launch
-                                    }
-                                }
-
-                                val articleCode = item.article.replace("-", "")
-
-                                val newProduct = Product(
-                                    articleCode = articleCode,
-                                    name = item.productName,
-                                    quantity = quantity,
-                                    barcode = fullBarcode,
-                                    supplierId = supplier.id?.toInt(),
-                                    locationId = locationId,
-                                    floorSector = floorSector
-                                )
-                                db.createProduct(newProduct)
-
-                                val updatedItem = item.copy(quantity = item.quantity + quantity)
-                                items[position] = updatedItem
-
-                                // ============ ЭТОТ БЛОК КОДА ============
-                                // Сохраняем в БД
-                                saveProcessingState(item.article, true, quantity)
-
-                                // И сразу обновляем локальное состояние
-                                processedItems.add(position)
-                                enteredQuantities[position] = quantity
-
-                                // Обновляем адаптер
-                                adapter.updateItem(position, updatedItem, quantity)
-                                adapter.markAsProcessed(position, quantity, quantity)
-                                // =====================================
-
-                                Toast.makeText(requireContext(),
-                                    "Новый товар добавлен на склад!\nШтрихкод: $fullBarcode\nКоличество: $quantity",
-                                    Toast.LENGTH_LONG).show()
-
-                                isScanning = true
-                                startCamera()
-                            } else {
-                                Toast.makeText(requireContext(), "Поставщик с кодом $supplierCode не найден", Toast.LENGTH_LONG).show()
-                                isScanning = true
-                                startCamera()
-                            }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                            Toast.makeText(requireContext(), "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+                        if (supplier == null) {
+                            Toast.makeText(requireContext(), "Поставщик с кодом $supplierCode не найден", Toast.LENGTH_LONG).show()
                             isScanning = true
                             startCamera()
+                            return@launch
                         }
+
+                        var locationId: Int? = null
+                        var floorSector: String? = null
+
+                        if (radioCell.isChecked) {
+                            // Валидация для ячейки (стеллаж)
+                            val row = rowInput.text.toString().uppercase().trim()
+                            val floor = floorInput.text.toString().trim()
+                            val cell = cellInput.text.toString().trim()
+                            val sector = sectorInput.text.toString().trim()
+
+                            // Проверка на пустые поля
+                            if (row.isEmpty() || floor.isEmpty() || cell.isEmpty() || sector.isEmpty()) {
+                                Toast.makeText(requireContext(), "Заполните все поля ячейки", Toast.LENGTH_SHORT).show()
+                                isScanning = true
+                                startCamera()
+                                return@launch
+                            }
+
+                            // Проверка, что row - буква от А до Д
+                            if (row.length != 1 || row !in "АБВГД") {
+                                Toast.makeText(requireContext(), "Ряд должен быть одной буквой: А, Б, В, Г или Д", Toast.LENGTH_SHORT).show()
+                                isScanning = true
+                                startCamera()
+                                return@launch
+                            }
+
+                            // Проверка, что floor, cell, sector - это цифры (как строка, но должны состоять только из цифр)
+                            val floorPattern = floor.matches(Regex("^\\d+$"))
+                            val cellPattern = cell.matches(Regex("^\\d+$"))
+                            val sectorPattern = sector.matches(Regex("^\\d+$"))
+
+                            if (!floorPattern || !cellPattern || !sectorPattern) {
+                                Toast.makeText(requireContext(), "Номер стеллажа, этажа и сектора должны содержать только цифры", Toast.LENGTH_SHORT).show()
+                                isScanning = true
+                                startCamera()
+                                return@launch
+                            }
+
+                            // Проверка, что числа больше 0
+                            val floorNum = floor.toIntOrNull()
+                            val cellNum = cell.toIntOrNull()
+                            val sectorNum = sector.toIntOrNull()
+
+                            if (floorNum == null || cellNum == null || sectorNum == null) {
+                                Toast.makeText(requireContext(), "Номер стеллажа, этажа и сектора должны быть числами", Toast.LENGTH_SHORT).show()
+                                isScanning = true
+                                startCamera()
+                                return@launch
+                            }
+
+                            if (floorNum <= 0 || cellNum <= 0 || sectorNum <= 0) {
+                                Toast.makeText(requireContext(), "Номера стеллажа, этажа и сектора должны быть больше 0", Toast.LENGTH_SHORT).show()
+                                isScanning = true
+                                startCamera()
+                                return@launch
+                            }
+
+                            val storageLocation = StorageLocation(
+                                row = row,
+                                floor = floor,      // Сохраняем как строку, но она состоит из цифр
+                                cell = cell,        // Сохраняем как строку, но она состоит из цифр
+                                sector = sector,    // Сохраняем как строку, но она состоит из цифр
+                                status = "1"
+                            )
+                            locationId = db.createOrGetStorageLocation(storageLocation)
+
+                        } else {
+                            // Валидация для напольного сектора
+                            floorSector = floorSectorInput.text.toString().uppercase().trim()
+
+                            if (floorSector.isEmpty()) {
+                                Toast.makeText(requireContext(), "Введите напольный сектор", Toast.LENGTH_SHORT).show()
+                                isScanning = true
+                                startCamera()
+                                return@launch
+                            }
+
+                            if (floorSector.length != 1 || floorSector !in "АБВГД") {
+                                Toast.makeText(requireContext(), "Напольный сектор должен быть одной буквой: А, Б, В, Г или Д", Toast.LENGTH_SHORT).show()
+                                isScanning = true
+                                startCamera()
+                                return@launch
+                            }
+                        }
+
+                        val articleCode = item.article.replace("-", "")
+
+                        val newProduct = Product(
+                            articleCode = articleCode,
+                            name = item.productName,
+                            quantity = quantity,
+                            barcode = fullBarcode,
+                            supplierId = supplier.id?.toInt(),
+                            locationId = locationId,
+                            floorSector = floorSector
+                        )
+                        db.createProduct(newProduct)
+
+                        val updatedItem = item.copy(quantity = item.quantity + quantity)
+                        items[position] = updatedItem
+
+                        // Сохраняем в БД
+                        saveProcessingState(item.article, true, quantity)
+
+                        // Обновляем локальное состояние
+                        processedItems.add(position)
+                        enteredQuantities[position] = quantity
+
+                        // Обновляем адаптер
+                        adapter.updateItem(position, updatedItem, quantity)
+                        adapter.markAsProcessed(position, quantity, quantity)
+
+                        val locationText = if (locationId != null) {
+                            "Ячейка: ряд ${rowInput.text}, стеллаж ${floorInput.text}, этаж ${cellInput.text}, сектор ${sectorInput.text}"
+                        } else {
+                            "Сектор: $floorSector"
+                        }
+                        Toast.makeText(requireContext(),
+                            "Новый товар добавлен на склад!\n$locationText\nКоличество: $quantity",
+                            Toast.LENGTH_LONG).show()
+
+                        isScanning = true
+                        startCamera()
+
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                        Toast.makeText(requireContext(), "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+                        isScanning = true
+                        startCamera()
                     }
-                } else {
-                    Toast.makeText(requireContext(), "Введите корректное количество", Toast.LENGTH_SHORT).show()
-                    isScanning = true
-                    startCamera()
                 }
             }
             .setNegativeButton("Отмена") { _, _ ->
@@ -573,6 +644,7 @@ class WaybillDetailFragment : Fragment() {
     }
 
     private fun saveQuantities() {
+        // Сохраняем количества из адаптера
         val quantities = adapter.getQuantities()
         var hasChanges = false
 
@@ -589,9 +661,77 @@ class WaybillDetailFragment : Fragment() {
 
         if (hasChanges) {
             Toast.makeText(requireContext(), "Количество сохранено", Toast.LENGTH_SHORT).show()
-            parentFragmentManager.popBackStack()
-        } else {
-            Toast.makeText(requireContext(), "Нет данных для сохранения", Toast.LENGTH_SHORT).show()
+        }
+
+        // Генерируем акт приёмки
+        generateAcceptanceReport()
+    }
+
+    private fun generateAcceptanceReport() {
+        try {
+            // Получаем все отсканированные количества
+            val actualQuantities = mutableMapOf<Int, Int>()
+            for ((index, item) in items.withIndex()) {
+                if (processedItems.contains(index)) {
+                    actualQuantities[index] = enteredQuantities[index] ?: 0
+                } else {
+                    val quantityStr = adapter.getQuantities().getOrNull(index) ?: ""
+                    val quantity = quantityStr.toIntOrNull() ?: 0
+                    if (quantity > 0) {
+                        actualQuantities[index] = quantity
+                    }
+                }
+            }
+
+            val wordGenerator = WordGenerator(requireContext())
+            val file = wordGenerator.generateAcceptanceReport(
+                date = date ?: LocalDate.now(),
+                supplierName = supplierName ?: "Неизвестный",
+                supplierCode = supplierCode ?: "---",  // Используем supplierCode из аргументов
+                items = items,
+                enteredQuantities = enteredQuantities,
+                processedItems = processedItems
+            )
+
+            if (file != null) {
+                showFileOpenDialog(file)
+            } else {
+                Toast.makeText(requireContext(), "Ошибка при создании акта приёмки", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Toast.makeText(requireContext(), "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showFileOpenDialog(file: File) {
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle("Акт приёмки создан")
+            .setMessage("Файл сохранен: ${file.name}\n\nОткрыть файл?")
+            .setPositiveButton("Открыть") { _, _ ->
+                openWordFile(file)
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun openWordFile(file: File) {
+        try {
+            val uri = FileProvider.getUriForFile(
+                requireContext(),
+                "${requireContext().packageName}.provider",
+                file
+            )
+
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+
+            startActivity(Intent.createChooser(intent, "Выберите приложение для открытия"))
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Toast.makeText(requireContext(), "Не найдено приложение для открытия .docx файлов", Toast.LENGTH_LONG).show()
         }
     }
 

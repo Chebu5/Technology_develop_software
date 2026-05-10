@@ -15,6 +15,7 @@ data class Supplier(
     val id: Long? = null,
     val name: String,
     val contactPerson: String? = null,
+    val supplierCode: String,
     val phone: String? = null
 )
 
@@ -77,12 +78,12 @@ data class Waybill(
     val waybillId: Int? = null,
     val date: LocalDate = LocalDate.now(),
     val supplierId: Int? = null,
-    val productId: Int,
+    val article: String,
     val productName: String,
     val quantity: Int
 ) {
     init {
-        require(quantity > 0) { "Quantity must be positive" }
+        require(quantity > 0) { "Количество должно быть положительным" }
     }
 }
 

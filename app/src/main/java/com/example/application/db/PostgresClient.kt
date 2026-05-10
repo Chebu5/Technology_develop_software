@@ -4,11 +4,12 @@ package com.example.application.db
 import com.example.application.data.Product
 import com.example.application.data.StorageLocation
 import com.example.application.data.Supplier
+import com.example.application.data.Waybill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.sql.Connection
 import java.sql.DriverManager
-
+import java.time.LocalDate
 class PostgresClient {
 
     private val host = "192.168.0.105"
@@ -38,7 +39,8 @@ class PostgresClient {
                         id = rs.getLong("supplier_id"),
                         name = rs.getString("name"),
                         contactPerson = rs.getString("contact_person"),
-                        phone = rs.getString("phone")
+                        phone = rs.getString("phone"),
+                        supplierCode = rs.getString("supplierCode")
                     )
                 )
             }
@@ -195,6 +197,105 @@ class PostgresClient {
                     locations.add(Pair(id, name))
                 }
                 locations
+            } finally {
+                connection.close()
+            }
+        }
+    }
+    data class GroupedWaybill(
+        val date: LocalDate,
+        val supplierId: Int,
+        val supplierName: String,
+        val supplierCode: String,
+        val items: List<WaybillItem>,
+        val totalQuantity: Int
+    )
+
+    data class WaybillItem(
+        val article: String,
+        val productName: String,
+        val quantity: Int
+    )
+
+    suspend fun getGroupedWaybills(): List<GroupedWaybill> {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement(
+                    """
+                SELECT 
+                    w.date,
+                    w.article,
+                    w.product_name,
+                    w.quantity,
+                    s.name AS supplier_name,
+                    s.supplier_code,
+                    s.supplier_id
+                FROM waybill w
+                LEFT JOIN supplier s ON w.supplier_id = s.supplier_id
+                ORDER BY w.date DESC, s.name
+                """
+                )
+                val rs = statement.executeQuery()
+
+                val grouped = mutableMapOf<Pair<LocalDate, Int>, MutableList<WaybillItem>>()
+                val supplierInfo = mutableMapOf<Pair<LocalDate, Int>, Triple<String, String, Int>>()
+
+                while (rs.next()) {
+                    val sqlDate = rs.getDate("date")
+                    val date = LocalDate.parse(sqlDate.toString())
+                    val supplierId = rs.getInt("supplier_id")
+                    val supplierName = rs.getString("supplier_name") ?: "Неизвестный поставщик"
+                    val supplierCode = rs.getString("supplier_code") ?: "---"
+
+                    val key = Pair(date, supplierId)
+
+                    supplierInfo[key] = Triple(supplierName, supplierCode, supplierId)
+
+                    grouped.getOrPut(key) { mutableListOf() }.add(
+                        WaybillItem(
+                            article = rs.getString("article"),
+                            productName = rs.getString("product_name"),
+                            quantity = rs.getInt("quantity")
+                        )
+                    )
+                }
+
+                grouped.map { (key, items) ->
+                    val (date, supplierId) = key
+                    val (supplierName, supplierCode, _) = supplierInfo[key] ?: Triple("Неизвестный", "---", 0)
+                    GroupedWaybill(
+                        date = date,
+                        supplierId = supplierId,
+                        supplierName = supplierName,
+                        supplierCode = supplierCode,
+                        items = items,
+                        totalQuantity = items.sumOf { it.quantity }
+                    )
+                }.sortedWith(compareByDescending<GroupedWaybill> { it.date }.thenBy { it.supplierName })
+
+            } finally {
+                connection.close()
+            }
+        }
+    }
+    // Добавьте этот метод в PostgresClient
+    suspend fun updateWaybillItemQuantity(article: String, quantity: Int, date: String, supplierId: Int) {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement(
+                    """
+                UPDATE waybill 
+                SET quantity = ? 
+                WHERE article = ? AND date = ? AND supplier_id = ?
+                """
+                )
+                statement.setInt(1, quantity)
+                statement.setString(2, article)
+                statement.setDate(3, java.sql.Date.valueOf(date))
+                statement.setInt(4, supplierId)
+                statement.executeUpdate()
             } finally {
                 connection.close()
             }

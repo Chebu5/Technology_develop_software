@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.example.application.R
 import com.example.application.db.PostgresClient.WaybillItem
@@ -16,33 +17,68 @@ class WaybillDetailAdapter(
 ) : RecyclerView.Adapter<WaybillDetailAdapter.ViewHolder>() {
 
     private val quantities = mutableMapOf<Int, String>()
+    private val processedItems = mutableSetOf<Int>()
+    private val addedQuantities = mutableMapOf<Int, Int>()
+    private val enteredQuantities = mutableMapOf<Int, Int>()
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val articleText: TextView = view.findViewById(R.id.tvArticle)
         val productNameText: TextView = view.findViewById(R.id.tvProductName)
-        val quantityEdit: EditText = view.findViewById(R.id.etQuantity)
-        private var textWatcher: TextWatcher? = null
+        val statusIcon: TextView = view.findViewById(R.id.tvStatusIcon)
+        val enteredQuantityText: TextView = view.findViewById(R.id.tvEnteredQuantity)
 
-        fun bind(item: WaybillItem, position: Int, quantity: String?, onQuantityChanged: (Int, String) -> Unit) {
+        private var textWatcher: TextWatcher? = null
+        private var currentPosition: Int = RecyclerView.NO_POSITION
+        private var onQuantityChangedListener: ((Int, String) -> Unit)? = null
+
+        fun bind(
+            item: WaybillItem,
+            quantity: String?,
+            isProcessed: Boolean,
+            addedQuantity: Int,
+            enteredQuantity: Int,
+            position: Int,
+            onQuantityChanged: (Int, String) -> Unit
+        ) {
+            currentPosition = position
+            onQuantityChangedListener = onQuantityChanged
+
             articleText.text = item.article
             productNameText.text = item.productName
 
-            // Удаляем старый TextWatcher
-            textWatcher?.let { quantityEdit.removeTextChangedListener(it) }
 
-            // Устанавливаем значение
-            quantityEdit.setText(quantity ?: "")
+            if (enteredQuantity > 0) {
+                enteredQuantityText.text = "+$enteredQuantity"
+                enteredQuantityText.visibility = View.VISIBLE
+            } else {
+                enteredQuantityText.visibility = View.GONE
+            }
 
-            // Создаем новый TextWatcher
+            if (isProcessed) {
+                statusIcon.text = "✓"
+                statusIcon.setTextColor(ContextCompat.getColor(itemView.context, android.R.color.holo_green_dark))
+                if (addedQuantity > 0) {
+                    productNameText.text = "${item.productName} (+$addedQuantity шт.)"
+                }
+            } else {
+                statusIcon.text = "○"
+                statusIcon.setTextColor(ContextCompat.getColor(itemView.context, android.R.color.darker_gray))
+
+            }
+
             textWatcher = object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    onQuantityChanged(position, s.toString())
+                    onQuantityChangedListener?.invoke(currentPosition, s.toString())
                 }
             }
 
-            textWatcher?.let { quantityEdit.addTextChangedListener(it) }
+        }
+
+        fun unbind() {
+            textWatcher = null
+            onQuantityChangedListener = null
         }
     }
 
@@ -52,14 +88,49 @@ class WaybillDetailAdapter(
         return ViewHolder(view)
     }
 
-    override fun getItemCount(): Int = items.size
-
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = items[position]
-        val currentQuantity = quantities[position] ?: ""
+        val quantity = quantities[position]
+        val isProcessed = processedItems.contains(position)
+        val addedQuantity = addedQuantities[position] ?: 0
+        val enteredQuantity = enteredQuantities[position] ?: 0
 
-        holder.bind(item, position, currentQuantity) { pos, newQuantity ->
-            quantities[pos] = newQuantity
+        holder.bind(item, quantity, isProcessed, addedQuantity, enteredQuantity, position) { pos, newQuantity ->
+            val isProc = processedItems.contains(pos)
+            if (!isProc) {
+                quantities[pos] = newQuantity
+            }
+        }
+    }
+
+    override fun onViewRecycled(holder: ViewHolder) {
+        super.onViewRecycled(holder)
+        holder.unbind()
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    fun markAsProcessed(position: Int, addedQuantity: Int, enteredQuantity: Int = 0) {
+        processedItems.add(position)
+        addedQuantities[position] = addedQuantity
+        if (enteredQuantity > 0) {
+            enteredQuantities[position] = enteredQuantity
+        }
+        notifyItemChanged(position)
+    }
+
+    fun updateEnteredQuantity(position: Int, enteredQuantity: Int) {
+        enteredQuantities[position] = enteredQuantity
+        notifyItemChanged(position)
+    }
+
+    fun updateItem(position: Int, newItem: WaybillItem, addedQuantity: Int) {
+        if (position < items.size) {
+            (items as MutableList)[position] = newItem
+            if (addedQuantity > 0) {
+                addedQuantities[position] = (addedQuantities[position] ?: 0) + addedQuantity
+            }
+            notifyItemChanged(position)
         }
     }
 
@@ -69,9 +140,30 @@ class WaybillDetailAdapter(
         }
     }
 
-    fun submitList(newItems: List<WaybillItem>) {
+    fun getEnteredQuantities(): Map<Int, Int> {
+        return enteredQuantities.toMap()
+    }
+
+    fun getProcessedItems(): Set<Int> {
+        return processedItems.toSet()
+    }
+
+    fun getAddedQuantities(): Map<Int, Int> {
+        return addedQuantities.toMap()
+    }
+
+    fun submitList(
+        newItems: List<WaybillItem>,
+        savedProcessedItems: Set<Int> = emptySet(),
+        savedEnteredQuantities: Map<Int, Int> = emptyMap()
+    ) {
         items = newItems
         quantities.clear()
+        processedItems.clear()
+        addedQuantities.clear()
+        enteredQuantities.clear()
+        processedItems.addAll(savedProcessedItems)
+        enteredQuantities.putAll(savedEnteredQuantities)
         notifyDataSetChanged()
     }
 }

@@ -7,6 +7,15 @@
     android:layout_margin="4dp"
     android:background="?android:attr/selectableItemBackground">
 
+    <TextView
+        android:id="@+id/tvStatusIcon"
+        android:layout_width="32dp"
+        android:layout_height="wrap_content"
+        android:text="○"
+        android:textSize="20sp"
+        android:gravity="center"
+        android:layout_gravity="center_vertical" />
+
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
@@ -31,14 +40,15 @@
 
     </LinearLayout>
 
-    <EditText
-        android:id="@+id/etQuantity"
-        android:layout_width="100dp"
+    <TextView
+        android:id="@+id/tvEnteredQuantity"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:inputType="number"
-        android:hint="Кол-во"
-        android:gravity="center"
-        android:background="@android:drawable/editbox_background"
-        android:padding="8dp" />
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="@android:color/holo_green_dark"
+        android:paddingEnd="8dp"
+        android:visibility="gone" />
+
 
 </LinearLayout>

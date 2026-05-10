@@ -80,7 +80,9 @@ data class Waybill(
     val supplierId: Int? = null,
     val article: String,
     val productName: String,
-    val quantity: Int
+    val quantity: Int,
+    val isProcessed: Boolean = false,
+    val enteredQuantity: Int = 0
 ) {
     init {
         require(quantity > 0) { "Количество должно быть положительным" }

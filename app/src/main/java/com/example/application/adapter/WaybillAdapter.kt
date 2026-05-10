@@ -35,19 +35,25 @@ class WaybillAdapter(
         holder.supplierText.text = "Поставщик: ${w.supplierName}"
 
         holder.itemView.setOnClickListener {
+            // Убираем дефис из артикулов при передаче
+            val itemsWithoutDash = w.items.map { item ->
+                item.copy(article = item.article.replace("-", ""))
+            }
+
             val fragment = WaybillDetailFragment().apply {
                 arguments = Bundle().apply {
-                    putString("date", w.date.toString())
+                    putSerializable("date", w.date)
                     putString("supplier_name", w.supplierName)
-                    putInt("supplier_id", w.supplierId)  // Добавляем supplier_id
-                    putSerializable("items", ArrayList(w.items))
+                    putString("supplier_code", w.supplierCode)
+                    putInt("supplier_id", w.supplierId)
+                    putSerializable("items", ArrayList(itemsWithoutDash))
                 }
             }
 
-            (fragmentActivity as? androidx.appcompat.app.AppCompatActivity)?.supportFragmentManager?.beginTransaction()
-                ?.replace(R.id.fragment_container, fragment)
-                ?.addToBackStack(null)
-                ?.commit()
+            fragmentActivity.supportFragmentManager.beginTransaction()
+                .replace(R.id.fragment_container, fragment)
+                .addToBackStack(null)
+                .commit()
         }
     }
 

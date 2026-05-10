@@ -7,6 +7,13 @@
     android:padding="16dp"
     tools:context=".fragment.ReceptionFragment">
 
+    <androidx.camera.view.PreviewView
+        android:id="@+id/previewView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tvTitle"
         android:layout_width="match_parent"
@@ -15,7 +22,8 @@
         android:textSize="20sp"
         android:textStyle="bold"
         android:gravity="center"
-        android:paddingBottom="12dp" />
+        android:paddingBottom="12dp"
+        android:visibility="visible" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerWaybills"

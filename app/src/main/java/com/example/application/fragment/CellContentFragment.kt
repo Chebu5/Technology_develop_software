@@ -1,6 +1,6 @@
-// CellContentFragment.kt (обновленный с кликами)
 package com.example.application.fragment
 
+import android.app.AlertDialog
 import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -23,6 +23,8 @@ class CellContentFragment : Fragment() {
     private lateinit var containerCells: LinearLayout
     private val scope = CoroutineScope(Dispatchers.Main)
     private lateinit var postgresClient: PostgresClient
+    private var currentLocationId: Int? = null
+    private var currentLocationView: View? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -31,7 +33,6 @@ class CellContentFragment : Fragment() {
     ): View? {
         postgresClient = PostgresClient()
 
-        // Создаем ScrollView
         val scrollView = ScrollView(requireContext()).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -40,7 +41,6 @@ class CellContentFragment : Fragment() {
             setBackgroundColor(Color.parseColor("#F5F5F5"))
         }
 
-        // Создаем основной контейнер
         val mainContainer = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 24)
@@ -50,7 +50,6 @@ class CellContentFragment : Fragment() {
             )
         }
 
-        // Заголовок
         val titleText = TextView(requireContext()).apply {
             text = "Складские стеллажи"
             textSize = 24f
@@ -61,7 +60,6 @@ class CellContentFragment : Fragment() {
         }
         mainContainer.addView(titleText)
 
-        // Легенда
         val legendTitle = TextView(requireContext()).apply {
             text = "Легенда:"
             textSize = 14f
@@ -70,7 +68,6 @@ class CellContentFragment : Fragment() {
         }
         mainContainer.addView(legendTitle)
 
-        // Цветовая легенда
         val legendContainer = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, 24)
@@ -80,13 +77,12 @@ class CellContentFragment : Fragment() {
             )
         }
 
-        legendContainer.addView(createLegendItem("#99CC00", "Свободна"))
-        legendContainer.addView(createLegendItem("#FFB347", "Частично"))
-        legendContainer.addView(createLegendItem("#FF6B6B", "Занята"))
+        legendContainer.addView(createLegendItem("#99CC00", "Свободна (0)"))
+        legendContainer.addView(createLegendItem("#FFB347", "Частично занята (1)"))
+        legendContainer.addView(createLegendItem("#FF6B6B", "Занята (2)"))
 
         mainContainer.addView(legendContainer)
 
-        // Разделитель
         val divider = View(requireContext()).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -96,7 +92,6 @@ class CellContentFragment : Fragment() {
         }
         mainContainer.addView(divider)
 
-        // Контейнер для стеллажей
         containerCells = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
@@ -108,18 +103,19 @@ class CellContentFragment : Fragment() {
 
         scrollView.addView(mainContainer)
 
-        // Загружаем данные
         scope.launch {
             loadCells()
         }
 
         return scrollView
     }
+
     fun refreshData() {
         scope.launch {
             loadCells()
         }
     }
+
     private fun createLegendItem(color: String, label: String): LinearLayout {
         return LinearLayout(requireContext()).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -166,10 +162,10 @@ class CellContentFragment : Fragment() {
             containerCells.removeAllViews()
         }
 
-        // Группировка по row, floor, cell
         val groupedCells = cells.groupBy {
             Triple(it.row ?: "", it.floor ?: "", it.cell ?: "")
         }
+
         for ((location, locationCells) in groupedCells) {
             val (row, floor, cell) = location
 
@@ -209,6 +205,13 @@ class CellContentFragment : Fragment() {
                     }
                     setBackgroundColor(statusColor)
                     isClickable = true
+                    setOnLongClickListener {
+                        // Долгое нажатие для изменения статуса
+                        currentLocationId = storageCell.locationId
+                        currentLocationView = this
+                        showStatusChangeDialog(storageCell.locationId, storageCell.status)
+                        true
+                    }
                     setOnClickListener {
                         scope.launch {
                             showProductsForLocation(storageCell.locationId)
@@ -234,7 +237,6 @@ class CellContentFragment : Fragment() {
             containerCells.addView(cellCard)
         }
 
-        // Разделитель перед напольными секторами
         val separator = View(requireContext()).apply {
             val params = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -246,7 +248,6 @@ class CellContentFragment : Fragment() {
         }
         containerCells.addView(separator)
 
-        // Заголовок для напольных секторов
         val floorSectorHeader = TextView(requireContext()).apply {
             text = "Напольные сектора"
             textSize = 20f
@@ -256,7 +257,6 @@ class CellContentFragment : Fragment() {
         }
         containerCells.addView(floorSectorHeader)
 
-        // Получаем уникальные ряды (напольные сектора) из данных
         val floorSectors = cells.mapNotNull { it.row }.distinct().sortedWith(compareBy {
             when(it) {
                 "А" -> 1
@@ -268,7 +268,6 @@ class CellContentFragment : Fragment() {
             }
         })
 
-        // Выводим каждый напольный сектор отдельно
         for (sector in floorSectors) {
             val sectorCard = LinearLayout(requireContext()).apply {
                 orientation = LinearLayout.VERTICAL
@@ -300,7 +299,111 @@ class CellContentFragment : Fragment() {
             containerCells.addView(sectorCard)
         }
     }
+    private fun showStatusChangeDialog(locationId: Int?, currentStatus: String) {
+        if (locationId == null) {
+            Toast.makeText(requireContext(), "ID локации не указан", Toast.LENGTH_SHORT).show()
+            return
+        }
 
+        // Создаём кастомный layout для радиокнопок
+        val radioGroup = android.widget.RadioGroup(requireContext())
+        val radioButtons = mutableListOf<android.widget.RadioButton>()
+
+        val statuses = listOf(
+            Triple("0", "Свободна", "#99CC00"),
+            Triple("1", "Частично занята", "#FFB347"),
+            Triple("2", "Занята", "#FF6B6B")
+        )
+
+        for ((value, label, color) in statuses) {
+            val radioButton = android.widget.RadioButton(requireContext()).apply {
+                text = "$label ($value)"
+                setTextColor(Color.BLACK)
+                setPadding(50, 16, 16, 16)
+
+                // Добавляем цветной индикатор
+                val colorView = View(requireContext()).apply {
+                    layoutParams = ViewGroup.LayoutParams(24, 24)
+                    setBackgroundColor(Color.parseColor(color))
+                }
+
+                // Устанавливаем, выбран ли этот статус сейчас
+                isChecked = currentStatus == value
+            }
+            radioButtons.add(radioButton)
+            radioGroup.addView(radioButton)
+
+            // Добавляем разделитель
+            if (statuses.last() != Triple(value, label, color)) {
+                val divider = View(requireContext()).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        1
+                    )
+                    setBackgroundColor(Color.parseColor("#CCCCCC"))
+                }
+                radioGroup.addView(divider)
+            }
+        }
+
+        val dialog = AlertDialog.Builder(requireContext())
+            .setTitle("Изменение статуса ячейки")
+            .setMessage("Выберите новый статус для ячейки")
+            .setView(radioGroup)
+            .setPositiveButton("Применить") { dialog, _ ->
+                val selectedIndex = radioGroup.checkedRadioButtonId
+                if (selectedIndex != -1) {
+                    val selectedButton = radioGroup.findViewById<android.widget.RadioButton>(selectedIndex)
+                    val selectedText = selectedButton.text.toString()
+                    val newStatus = when {
+                        selectedText.contains("0") -> "0"
+                        selectedText.contains("1") -> "1"
+                        selectedText.contains("2") -> "2"
+                        else -> currentStatus
+                    }
+
+                    // Запускаем обновление в фоне
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                postgresClient.updateStorageLocationStatus(locationId, newStatus)
+                            }
+
+                            if (result != null) {
+                                Toast.makeText(
+                                    requireContext(),
+                                    "Статус ячейки изменён на: ${selectedText}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                refreshData()
+                                dialog.dismiss()
+                            } else {
+                                Toast.makeText(
+                                    requireContext(),
+                                    "Ошибка при изменении статуса",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                            Toast.makeText(
+                                requireContext(),
+                                "Ошибка: ${e.message}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                } else {
+                    Toast.makeText(requireContext(), "Выберите статус", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Отмена") { dialog, _ ->
+                dialog.dismiss()
+            }
+            .create()
+
+        dialog.show()
+    }
     private suspend fun showProductsForLocation(locationId: Int?) {
         if (locationId == null) {
             Toast.makeText(requireContext(), "ID локации не указан", Toast.LENGTH_SHORT).show()

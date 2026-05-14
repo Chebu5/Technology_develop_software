@@ -15,7 +15,7 @@ import java.time.LocalDate
 
 class PostgresClient {
 
-    private val host = "192.168.0.105"
+    private val host = "10.136.62.154"
     private val port = 5432
     private val database = "TRPK"
     private val user = "postgres"
@@ -26,31 +26,6 @@ class PostgresClient {
     private fun getConnection(): Connection {
         Class.forName("org.postgresql.Driver")
         return DriverManager.getConnection(url, user, password)
-    }
-
-    // ==================== SUPPLIER METHODS ====================
-
-    fun getAllSuppliers(): List<Supplier> {
-        getConnection().use { conn ->
-            val stmt = conn.createStatement()
-            val rs = stmt.executeQuery(
-                "SELECT supplier_id, name, contact_person, supplier_code, phone FROM supplier;"
-            )
-
-            val result = mutableListOf<Supplier>()
-            while (rs.next()) {
-                result.add(
-                    Supplier(
-                        id = rs.getLong("supplier_id"),
-                        name = rs.getString("name"),
-                        contactPerson = rs.getString("contact_person"),
-                        phone = rs.getString("phone"),
-                        supplierCode = rs.getString("supplier_code")
-                    )
-                )
-            }
-            return result
-        }
     }
 
     suspend fun getSupplierByCode(supplierCode: String): Supplier? {
@@ -120,8 +95,8 @@ class PostgresClient {
             try {
                 val statement = connection.prepareStatement(
                     """INSERT INTO product 
-                   (article_code, name, quantity, barcode, supplier_id, location_id, floor_sector) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?)"""
+                       (article_code, name, quantity, barcode, supplier_id, location_id, floor_sector) 
+                       VALUES (?, ?, ?, ?, ?, ?, ?)"""
                 )
                 statement.setString(1, product.articleCode)
                 statement.setString(2, product.name)
@@ -131,6 +106,7 @@ class PostgresClient {
                 statement.setObject(6, product.locationId)
                 statement.setString(7, product.floorSector)
                 statement.executeUpdate()
+                // Обновление статуса ячейки теперь делает триггер в БД
             } finally {
                 connection.close()
             }
@@ -141,7 +117,6 @@ class PostgresClient {
         return withContext(Dispatchers.IO) {
             val connection = getConnection()
             try {
-                // Проверка: нельзя указать и locationId, и floorSector одновременно
                 require(!(locationId != null && floorSector != null)) {
                     "Cannot set both locationId and floorSector"
                 }
@@ -236,8 +211,6 @@ class PostgresClient {
         }
     }
 
-    // ==================== STORAGE LOCATION METHODS ====================
-
     suspend fun getAllStorageLocations(): List<StorageLocation> {
         return withContext(Dispatchers.IO) {
             val connection = getConnection()
@@ -296,132 +269,51 @@ class PostgresClient {
         }
     }
 
-    suspend fun createOrGetStorageLocation(location: StorageLocation): Int {
-        return withContext(Dispatchers.IO) {
-            val connection = getConnection()
-            try {
-                // Исправлено: добавляем sector в условие поиска
-                val checkStmt = connection.prepareStatement(
-                    "SELECT location_id FROM storage_location WHERE row = ? AND floor = ? AND cell = ? AND sector = ?"
-                )
-                checkStmt.setString(1, location.row)
-                checkStmt.setString(2, location.floor)
-                checkStmt.setString(3, location.cell)
-                checkStmt.setString(4, location.sector)
-                val rs = checkStmt.executeQuery()
-
-                if (rs.next()) {
-                    return@withContext rs.getInt("location_id")
-                }
-
-                val insertStmt = connection.prepareStatement(
-                    "INSERT INTO storage_location (row, floor, cell, sector, status) VALUES (?, ?, ?, ?, ?) RETURNING location_id"
-                )
-                insertStmt.setString(1, location.row)
-                insertStmt.setString(2, location.floor)
-                insertStmt.setString(3, location.cell)
-                insertStmt.setString(4, location.sector)
-                insertStmt.setString(5, location.status)
-                val insertRs = insertStmt.executeQuery()
-
-                if (insertRs.next()) {
-                    insertRs.getInt("location_id")
-                } else {
-                    throw Exception("Не удалось создать ячейку")
-                }
-            } finally {
-                connection.close()
-            }
-        }
-    }
-
-    // Получить товары по ID поставщика
-    suspend fun getProductsBySupplierId(supplierId: Int): List<Product> {
-        return withContext(Dispatchers.IO) {
-            val connection = getConnection()
-            try {
-                val statement = connection.prepareStatement("""
-                    SELECT product_id, article_code, name, quantity, barcode, supplier_id, location_id, floor_sector
-                    FROM product 
-                    WHERE supplier_id = ?
-                    ORDER BY name
-                """)
-                statement.setInt(1, supplierId)
-                val resultSet = statement.executeQuery()
-
-                val products = mutableListOf<Product>()
-                while (resultSet.next()) {
-                    products.add(
-                        Product(
-                            productId = resultSet.getInt("product_id"),
-                            articleCode = resultSet.getString("article_code"),
-                            name = resultSet.getString("name"),
-                            quantity = resultSet.getInt("quantity"),
-                            barcode = resultSet.getString("barcode"),
-                            supplierId = resultSet.getObject("supplier_id") as? Int,
-                            locationId = resultSet.getObject("location_id") as? Int,
-                            floorSector = resultSet.getString("floor_sector")
-                        )
-                    )
-                }
-                products
-            } finally {
-                connection.close()
-            }
-        }
-    }
-
-    // ==================== STORAGE PLACEMENT METHODS ====================
-
-    suspend fun createStoragePlacement(placement: StoragePlacement) {
+    suspend fun getStorageLocationInfo(row: String, floor: String, cell: String, sector: String): Pair<Int, String>? {
         return withContext(Dispatchers.IO) {
             val connection = getConnection()
             try {
                 val statement = connection.prepareStatement(
-                    "INSERT INTO storage_placement (product_id, location_id, quantity) VALUES (?, ?, ?)"
+                    "SELECT location_id, status FROM storage_location WHERE row = ? AND floor = ? AND cell = ? AND sector = ?"
                 )
-                statement.setInt(1, placement.productId)
-                statement.setObject(2, placement.locationId, java.sql.Types.INTEGER)
-                statement.setInt(3, placement.quantity)
-                statement.executeUpdate()
+                statement.setString(1, row)
+                statement.setString(2, floor)
+                statement.setString(3, cell)
+                statement.setString(4, sector)
+                val rs = statement.executeQuery()
+
+                if (rs.next()) {
+                    Pair(rs.getInt("location_id"), rs.getString("status"))
+                } else {
+                    null
+                }
             } finally {
                 connection.close()
             }
         }
     }
 
-    // Получить размещения по ID товара
-    suspend fun getStoragePlacementsByProductId(productId: Int): List<StoragePlacement> {
+    suspend fun updateStorageLocationStatus(locationId: Int, newStatus: String): Int? {
         return withContext(Dispatchers.IO) {
             val connection = getConnection()
             try {
-                val statement = connection.prepareStatement("""
-                    SELECT placement_id, product_id, location_id, quantity
-                    FROM storage_placement 
-                    WHERE product_id = ?
-                """)
-                statement.setInt(1, productId)
-                val resultSet = statement.executeQuery()
+                val statement = connection.prepareStatement(
+                    "UPDATE storage_location SET status = ? WHERE location_id = ? RETURNING location_id"
+                )
+                statement.setString(1, newStatus)
+                statement.setInt(2, locationId)
+                val rs = statement.executeQuery()
 
-                val placements = mutableListOf<StoragePlacement>()
-                while (resultSet.next()) {
-                    placements.add(
-                        StoragePlacement(
-                            placementId = resultSet.getInt("placement_id"),
-                            productId = resultSet.getInt("product_id"),
-                            locationId = resultSet.getObject("location_id") as? Int,
-                            quantity = resultSet.getInt("quantity")
-                        )
-                    )
+                if (rs.next()) {
+                    rs.getInt("location_id")
+                } else {
+                    null
                 }
-                placements
             } finally {
                 connection.close()
             }
         }
     }
-
-    // ==================== WAYBILL METHODS ====================
 
     suspend fun addWaybill(waybill: Waybill) {
         return withContext(Dispatchers.IO) {
@@ -429,8 +321,8 @@ class PostgresClient {
             try {
                 val statement = connection.prepareStatement(
                     """INSERT INTO waybill 
-                   (date, supplier_id, article, product_name, quantity) 
-                   VALUES (?, ?, ?, ?, ?)"""
+                       (date, supplier_id, article, product_name, quantity) 
+                       VALUES (?, ?, ?, ?, ?)"""
                 )
                 statement.setObject(1, waybill.date, Types.DATE)
                 statement.setObject(2, waybill.supplierId)
@@ -546,9 +438,9 @@ class PostgresClient {
             }
         }
     }
+
     // ==================== ADDITIONAL PRODUCT METHODS ====================
 
-    // Получить товар по штрихкоду
     suspend fun getProductByBarcode(barcode: String): Product? {
         return withContext(Dispatchers.IO) {
             val connection = getConnection()
@@ -580,7 +472,6 @@ class PostgresClient {
         }
     }
 
-    // Обновить количество товара
     suspend fun updateProductQuantity(productId: Int, newQuantity: Int): Boolean {
         return withContext(Dispatchers.IO) {
             val connection = getConnection()
@@ -601,68 +492,6 @@ class PostgresClient {
         }
     }
 
-    // Обновить штрихкод товара
-    suspend fun updateProductBarcode(productId: Int, barcode: String): Boolean {
-        return withContext(Dispatchers.IO) {
-            val connection = getConnection()
-            try {
-                val statement = connection.prepareStatement(
-                    "UPDATE product SET barcode = ? WHERE product_id = ?"
-                )
-                statement.setString(1, barcode)
-                statement.setInt(2, productId)
-                val rowsUpdated = statement.executeUpdate()
-                rowsUpdated > 0
-            } catch (e: Exception) {
-                e.printStackTrace()
-                false
-            } finally {
-                connection.close()
-            }
-        }
-    }
-
-    // Добавить количество к существующему товару
-    suspend fun addProductQuantity(productId: Int, additionalQuantity: Int): Boolean {
-        return withContext(Dispatchers.IO) {
-            val connection = getConnection()
-            try {
-                val statement = connection.prepareStatement(
-                    "UPDATE product SET quantity = quantity + ? WHERE product_id = ?"
-                )
-                statement.setInt(1, additionalQuantity)
-                statement.setInt(2, productId)
-                val rowsUpdated = statement.executeUpdate()
-                rowsUpdated > 0
-            } catch (e: Exception) {
-                e.printStackTrace()
-                false
-            } finally {
-                connection.close()
-            }
-        }
-    }
-    // Проверить, существует ли штрихкод
-    suspend fun isBarcodeExists(barcode: String): Boolean {
-        return withContext(Dispatchers.IO) {
-            val connection = getConnection()
-            try {
-                val statement = connection.prepareStatement(
-                    "SELECT COUNT(*) FROM product WHERE barcode = ?"
-                )
-                statement.setString(1, barcode)
-                val rs = statement.executeQuery()
-                rs.next()
-                rs.getInt(1) > 0
-            } catch (e: Exception) {
-                e.printStackTrace()
-                false
-            } finally {
-                connection.close()
-            }
-        }
-    }
-    // Обновить статус обработки товара в накладной
     suspend fun updateWaybillProcessingStatus(
         article: String,
         date: LocalDate,
@@ -682,16 +511,15 @@ class PostgresClient {
 
                 val statement = connection.prepareStatement(
                     """UPDATE waybill 
-                   SET is_processed = ?, 
-                       entered_quantity = ?
-                   WHERE article = ? AND date = ? AND supplier_id = ?"""
+                       SET is_processed = ?, 
+                           entered_quantity = ?
+                       WHERE article = ? AND date = ? AND supplier_id = ?"""
                 )
-                // Параметры идут по порядку: 1, 2, 3, 4, 5
-                statement.setBoolean(1, isProcessed)           // параметр 1: is_processed
-                statement.setInt(2, enteredQuantity)          // параметр 2: entered_quantity
-                statement.setString(3, article)               // параметр 3: article
+                statement.setBoolean(1, isProcessed)
+                statement.setInt(2, enteredQuantity)
+                statement.setString(3, article)
                 statement.setObject(4, date, Types.DATE)
-                statement.setInt(5, supplierId)               // параметр 5: supplier_id
+                statement.setInt(5, supplierId)
 
                 val rowsUpdated = statement.executeUpdate()
                 Log.d("PostgresClient", "Затронуто строк: $rowsUpdated")
@@ -705,6 +533,7 @@ class PostgresClient {
             }
         }
     }
+
     suspend fun getProcessingStates(waybillDate: LocalDate, supplierId: Int): Map<String, Pair<Boolean, Int>> {
         return withContext(Dispatchers.IO) {
             val connection = getConnection()
@@ -713,12 +542,11 @@ class PostgresClient {
                 Log.d("PostgresClient", "waybillDate: $waybillDate")
                 Log.d("PostgresClient", "supplierId: $supplierId")
 
-                // В SQL запросе только 2 параметра: date и supplier_id
                 val statement = connection.prepareStatement(
                     "SELECT article, is_processed, entered_quantity FROM waybill WHERE date = ? AND supplier_id = ?"
                 )
                 statement.setObject(1, waybillDate, Types.DATE)
-                statement.setInt(2, supplierId)                          // параметр 2: supplier_id
+                statement.setInt(2, supplierId)
 
                 val rs = statement.executeQuery()
 
@@ -735,6 +563,32 @@ class PostgresClient {
                 Log.e("PostgresClient", "Ошибка: ${e.message}")
                 e.printStackTrace()
                 return@withContext emptyMap()
+            } finally {
+                connection.close()
+            }
+        }
+    }
+    // Получить ячейку по ID
+    suspend fun getStorageLocationById(locationId: Int): StorageLocation? {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement(
+                    "SELECT location_id, row, floor, cell, sector, status FROM storage_location WHERE location_id = ?"
+                )
+                statement.setInt(1, locationId)
+                val rs = statement.executeQuery()
+
+                if (rs.next()) {
+                    StorageLocation(
+                        locationId = rs.getInt("location_id"),
+                        row = rs.getString("row"),
+                        floor = rs.getString("floor"),
+                        cell = rs.getString("cell"),
+                        sector = rs.getString("sector"),
+                        status = rs.getString("status")
+                    )
+                } else null
             } finally {
                 connection.close()
             }

@@ -6,16 +6,28 @@
     android:padding="16dp">
 
     <Button
-    android:id="@+id/btn_reception"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:text="Приёмка" />
+        android:id="@+id/btn_reception"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Приёмка" />
 
     <Button
         android:id="@+id/btn_cell_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Содержимое ячеек" />
+
+    <Button
+        android:id="@+id/btn_saved_acts"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Сохранённые акты" />
+
+    <Button
+        android:id="@+id/btn_import_excel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Импорт накладной из Excel" />
 
     <FrameLayout
         android:id="@+id/fragment_container"

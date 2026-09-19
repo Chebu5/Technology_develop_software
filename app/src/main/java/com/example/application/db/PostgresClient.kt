@@ -1,9 +1,8 @@
 package com.example.application.db
-
+import com.example.application.data.AcceptanceAct
 import android.util.Log
 import com.example.application.data.Product
 import com.example.application.data.StorageLocation
-import com.example.application.data.StoragePlacement
 import com.example.application.data.Supplier
 import com.example.application.data.Waybill
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +14,7 @@ import java.time.LocalDate
 
 class PostgresClient {
 
-    private val host = "10.136.62.154"
+    private val host = "192.168.0.100"
     private val port = 5432
     private val database = "TRPK"
     private val user = "postgres"
@@ -590,6 +589,196 @@ class PostgresClient {
                     )
                 } else null
             } finally {
+                connection.close()
+            }
+        }
+    }
+    // ==================== ACCEPTANCE ACTS ====================
+
+    suspend fun saveAcceptanceAct(
+        fileName: String,
+        fileSize: Long,
+        fileData: ByteArray,
+        actDate: LocalDate? = null,
+        description: String? = null
+    ): Boolean {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement(
+                    """INSERT INTO acceptance_acts 
+                   (file_name, file_size, file_data, act_date, description) 
+                   VALUES (?, ?, ?, ?, ?)"""
+                )
+                statement.setString(1, fileName)
+                statement.setLong(2, fileSize)
+                statement.setBytes(3, fileData)
+                if (actDate != null) {
+                    statement.setObject(4, actDate, Types.DATE)
+                } else {
+                    statement.setNull(4, Types.DATE)
+                }
+                statement.setString(5, description)
+
+                val rows = statement.executeUpdate()
+                Log.d("PostgresClient", "saveAcceptanceAct: вставлено строк = $rows")
+                rows > 0
+            } catch (e: Exception) {
+                Log.e("PostgresClient", "Ошибка saveAcceptanceAct: ${e.message}")
+                e.printStackTrace()
+                false
+            } finally {
+                connection.close()
+            }
+        }
+    }
+    // ==================== ACCEPTANCE ACTS ====================
+
+    suspend fun getAcceptanceActs(): List<AcceptanceAct> {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement(
+                    """SELECT id, file_name, mime_type, file_size, act_date, description, created_at
+                   FROM acceptance_acts
+                   ORDER BY created_at DESC"""
+                )
+                val rs = statement.executeQuery()
+
+                val result = mutableListOf<AcceptanceAct>()
+                while (rs.next()) {
+                    val sqlDate = rs.getDate("act_date")
+                    result.add(
+                        AcceptanceAct(
+                            id = rs.getLong("id"),
+                            fileName = rs.getString("file_name"),
+                            mimeType = rs.getString("mime_type"),
+                            fileSize = rs.getLong("file_size"),
+                            actDate = sqlDate?.let { LocalDate.parse(it.toString()) },
+                            description = rs.getString("description"),
+                            createdAt = rs.getTimestamp("created_at")?.toString() ?: ""
+                        )
+                    )
+                }
+                result
+            } catch (e: Exception) {
+                Log.e("PostgresClient", "Ошибка getAcceptanceActs: ${e.message}")
+                e.printStackTrace()
+                emptyList()
+            } finally {
+                connection.close()
+            }
+        }
+    }
+
+    suspend fun getAcceptanceActFile(actId: Long): Pair<String, ByteArray>? {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement(
+                    "SELECT file_name, file_data FROM acceptance_acts WHERE id = ?"
+                )
+                statement.setLong(1, actId)
+                val rs = statement.executeQuery()
+
+                if (rs.next()) {
+                    Pair(rs.getString("file_name"), rs.getBytes("file_data"))
+                } else null
+            } catch (e: Exception) {
+                Log.e("PostgresClient", "Ошибка getAcceptanceActFile: ${e.message}")
+                e.printStackTrace()
+                null
+            } finally {
+                connection.close()
+            }
+        }
+    }
+    // ==================== IMPORT FROM EXCEL ====================
+
+    suspend fun getSupplierByName(name: String): Supplier? {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement(
+                    "SELECT supplier_id, name, contact_person, supplier_code, phone " +
+                            "FROM supplier WHERE LOWER(name) = LOWER(?)"
+                )
+                statement.setString(1, name)
+                val rs = statement.executeQuery()
+                if (rs.next()) {
+                    Supplier(
+                        id = rs.getLong("supplier_id"),
+                        name = rs.getString("name"),
+                        contactPerson = rs.getString("contact_person"),
+                        supplierCode = rs.getString("supplier_code"),
+                        phone = rs.getString("phone")
+                    )
+                } else null
+            } finally {
+                connection.close()
+            }
+        }
+    }
+
+    /**
+     * Проверяет, есть ли уже накладная на эту дату от этого поставщика.
+     * Нужно, чтобы не задвоить данные при повторном импорте.
+     */
+    suspend fun waybillExists(date: LocalDate, supplierId: Int): Boolean {
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                val statement = connection.prepareStatement(
+                    "SELECT 1 FROM waybill WHERE date = ? AND supplier_id = ? LIMIT 1"
+                )
+                statement.setObject(1, date, Types.DATE)
+                statement.setInt(2, supplierId)
+                statement.executeQuery().next()
+            } finally {
+                connection.close()
+            }
+        }
+    }
+
+    /**
+     * Сохраняет всю накладную одной транзакцией.
+     */
+    suspend fun addWaybillBatch(
+        date: LocalDate,
+        supplierId: Int,
+        items: List<WaybillItem>
+    ): Boolean {
+        if (items.isEmpty()) return false
+        return withContext(Dispatchers.IO) {
+            val connection = getConnection()
+            try {
+                connection.autoCommit = false
+
+                val statement = connection.prepareStatement(
+                    """INSERT INTO waybill 
+                   (date, supplier_id, article, product_name, quantity, is_processed, entered_quantity)
+                   VALUES (?, ?, ?, ?, ?, false, 0)"""
+                )
+
+                for (item in items) {
+                    statement.setObject(1, date, Types.DATE)
+                    statement.setInt(2, supplierId)
+                    statement.setString(3, item.article)
+                    statement.setString(4, item.productName)
+                    statement.setInt(5, item.quantity)
+                    statement.addBatch()
+                }
+
+                statement.executeBatch()
+                connection.commit()
+                Log.d("PostgresClient", "Импортировано позиций: ${items.size}")
+                true
+            } catch (e: Exception) {
+                Log.e("PostgresClient", "Ошибка addWaybillBatch: ${e.message}", e)
+                try { connection.rollback() } catch (_: Exception) {}
+                false
+            } finally {
+                connection.autoCommit = true
                 connection.close()
             }
         }

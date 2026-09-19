@@ -2,14 +2,6 @@ package com.example.application.data
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-// Clients table
-data class Client(
-    val clientId: Int? = null,
-    val clientType: String? = null,
-    val name: String? = null,
-    val phone: String? = null
-)
-
 // Suppliers table
 data class Supplier(
     val id: Long? = null,
@@ -55,24 +47,15 @@ data class StorageLocation(
         }
     }
 }
-
-// Collectors table
-data class Collector(
-    val collectorId: Int? = null,
-    val fullName: String,
-    val login: String,
-    val password: String
+data class AcceptanceAct(
+    val id: Long,
+    val fileName: String,
+    val mimeType: String,
+    val fileSize: Long,
+    val actDate: LocalDate?,
+    val description: String?,
+    val createdAt: String
 )
-
-// Orders table
-data class CustomerOrder(
-    val orderId: Int? = null,
-    val createdDate: LocalDateTime = LocalDateTime.now(),
-    val completionDate: LocalDate? = null,
-    val clientId: Int,
-    val collectorId: Int? = null
-)
-
 // Waybill table
 data class Waybill(
     val waybillId: Int? = null,
@@ -88,23 +71,3 @@ data class Waybill(
         require(quantity > 0) { "Количество должно быть положительным" }
     }
 }
-
-// Order contents
-data class OrderContent(
-    val orderId: Int,
-    val productId: Int,
-    val quantity: Int
-) {
-    init {
-        require(quantity > 0) { "Quantity must be positive" }
-    }
-}
-
-// Article placement in storage
-data class StoragePlacement(
-    val placementId: Int? = null,
-    val productId: Int,
-    val locationId: Int? = null,
-    val quantity: Int
-)
-

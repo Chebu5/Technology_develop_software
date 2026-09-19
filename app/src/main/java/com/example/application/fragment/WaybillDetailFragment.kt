@@ -1061,6 +1061,9 @@ class WaybillDetailFragment : Fragment() {
             )
 
             if (file != null) {
+                lifecycleScope.launch {
+                    saveActToDatabase(file)
+                }
                 showFileOpenDialog(file)
             } else {
                 Toast.makeText(requireContext(), "Ошибка при создании акта приёмки", Toast.LENGTH_LONG).show()
@@ -1070,7 +1073,41 @@ class WaybillDetailFragment : Fragment() {
             Toast.makeText(requireContext(), "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
+    private suspend fun saveActToDatabase(file: File): Boolean {
+        return try {
+            if (file.length() == 0L) {
+                Log.w(TAG, "Файл акта пустой, пропускаем сохранение в БД")
+                return false
+            }
 
+            val fileData = file.readBytes()
+            val currentDate = date ?: LocalDate.now()
+            val description = "Акт приёмки от $currentDate, поставщик: ${supplierName ?: "Неизвестный"}"
+
+            val result = db.saveAcceptanceAct(
+                fileName = file.name,
+                fileSize = file.length(),
+                fileData = fileData,
+                actDate = currentDate,
+                description = description
+            )
+
+            withContext(Dispatchers.Main) {
+                if (result) {
+                    Toast.makeText(requireContext(), "Акт сохранён в базе данных", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(requireContext(), "Не удалось сохранить акт в БД", Toast.LENGTH_SHORT).show()
+                }
+            }
+            result
+        } catch (e: Exception) {
+            Log.e(TAG, "Ошибка сохранения акта в БД: ${e.message}")
+            withContext(Dispatchers.Main) {
+                Toast.makeText(requireContext(), "Ошибка сохранения акта: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+            false
+        }
+    }
     private fun showFileOpenDialog(file: File) {
         AlertDialog.Builder(requireContext())
             .setTitle("Акт приёмки создан")

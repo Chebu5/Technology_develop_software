@@ -64,4 +64,6 @@ dependencies {
     implementation("com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.0")
     implementation("org.apache.poi:poi-ooxml:5.2.3")
     implementation ("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("org.apache.poi:poi:5.2.5")
+    implementation("org.apache.poi:poi-ooxml:5.2.5")
 }
